@@ -1,0 +1,42 @@
+# Changelog
+
+Notable changes to this project are documented here, following the Keep a Changelog format.
+
+## [1.0.0]
+
+Formerly OmniEurope.Installer. The packages are renamed LyraEuropa.Installer and LyraEuropa.Installer.Tool (the command
+is now `lyra-installer`) and their version restarts at 1.0.0.
+
+### Added
+
+- NuGet packages `LyraEuropa.Installer` (library) and `LyraEuropa.Installer.Tool` (the `lyra-installer` .NET tool,
+  setup host bundled), with symbol packages; publication workflow `.github/workflows/publish-nuget.yml` (trusted
+  publishing, run when a release is published; it refuses a release tag that is not a bare version and a release
+  commit that is not on `main`) and package content check `.github/scripts/test-packages.ps1`, see
+  `docs/publishing.md`.
+- MSI generator: embedded MSZIP cabinet, per-machine installation or per-user installation (`MSIINSTALLPERUSER=1`),
+  shortcuts, registry values, major upgrade with downgrade refusal. The database is written through `msi.dll` on
+  Windows and through a managed writer on other platforms (`MsiBuildRequest.DatabaseEngine`), so `lyra-installer msi`
+  also produces an MSI on Linux with the same file identifiers and component GUIDs; file versions are read from the
+  VERSIONINFO resource of every PE file.
+- Setup executable (.NET Framework 4.7.2 host) built by `lyra-installer setup`: French and English wizard, "for me
+  only" or "for all users" choice, quiet mode (`/quiet`, `/uninstall`, `/peruser`, `/permachine`, `/log`,
+  `PROPERTY=value`), closing of the application started from its install folder, removal of the entry left by a former
+  setup bundle. `--host` is optional and defaults to the setup host bundled next to the tool.
+- The setup payload carries the SHA-256 of the MSI; the host extracts the MSI into a private folder, keeps it open
+  against writes and deletion, and checks it before installing or repairing.
+- Windows Installer exit codes (`0`, `3010`, `1603`, `1605`, `1638`, `87`); the computer is never restarted
+  automatically (`REBOOT=ReallySuppress` on every operation, `3010` when a restart is still needed).
+- Product definitions are validated with the Windows file name and path rules on every platform, and refused when a text
+  does not fit the Windows-1252 code page; `lyra-installer` refuses an unknown option with exit code `2` before writing
+  anything.
+- The setup host and the library load `msi.dll` and every other native library from System32 only.
+- Unit tests (`tests/LyraEuropa.Installer.Tests`, run on Linux where the tests that need Windows are skipped) and
+  integration tests (`tests/LyraEuropa.Installer.IntegrationTests`) running the setup executable for real, quietly, on a
+  fixture product; they run only with `OE_INSTALLER_INTEGRATION=1` and administrator rights, on a disposable machine.
+- Continuous integration (`.github/workflows/ci.yml`): Release build without warnings, unit tests, integration tests,
+  mandatory TRX reports, and an installation of each variant of the packed `lyra-installer` tool (.NET 10 and .NET 11)
+  that builds an MSI and a setup with it (`.github/scripts/test-tool.ps1`).
+- .NET 10 and .NET 11: built with the .NET 11 SDK (`global.json` floor 11.0.100); the library and the tool target
+  `net10.0` and `net11.0`. The setup host stays on .NET Framework 4.7.2 so it runs on any Windows without a .NET
+  runtime.

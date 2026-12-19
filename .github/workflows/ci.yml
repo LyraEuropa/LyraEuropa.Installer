@@ -1,0 +1,147 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    # Windows: the msi.dll database engine, the tests that need Windows (ACLs, registry, msiexec), the packages and the
+    # packed tool. The linux job below builds and tests the same code without any Windows component.
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      # The unit tests target .NET 10 and .NET 11 here: the .NET 10 runtime is installed below. A machine without it (a
+      # pipeline agent with the SDK of global.json alone) tests .NET 11 only; here it must never happen silently.
+      TestNet10: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          # The SDK of global.json builds; .NET 10 is installed too, since the packages and the tests also target it.
+          dotnet-version: 10.0.x
+          global-json-file: global.json
+      - name: Restore
+        run: dotnet restore LyraEuropa.Installer.slnx
+      - name: Build
+        # Directory.Build.props sets TreatWarningsAsErrors: any warning fails this step.
+        run: dotnet build LyraEuropa.Installer.slnx --configuration Release --no-restore
+      - name: Unit tests
+        # global.json runs dotnet test on Microsoft.Testing.Platform: xunit.v3 is the runner.
+        run: >-
+          dotnet test --project tests/LyraEuropa.Installer.Tests/LyraEuropa.Installer.Tests.csproj
+          --framework net11.0
+          --configuration Release --no-build --no-progress
+          --coverlet
+          --report-trx --report-trx-filename tests.trx --results-directory artifacts/tests
+      - name: Verify test results
+        # A missing, empty or failed run is a failure, never a silent pass.
+        shell: pwsh
+        run: ./.github/scripts/verify-test-results.ps1 -ResultsDirectory artifacts/tests -ReportName tests.trx
+      - name: Unit tests on .NET 10
+        # The same suite on the other runtime the packages support; coverage is measured once, on .NET 11.
+        run: >-
+          dotnet test --project tests/LyraEuropa.Installer.Tests/LyraEuropa.Installer.Tests.csproj
+          --framework net10.0
+          --configuration Release --no-build --no-progress
+          --report-trx --report-trx-filename tests-net10.trx --results-directory artifacts/tests-net10
+      - name: Verify .NET 10 test results
+        shell: pwsh
+        run: ./.github/scripts/verify-test-results.ps1 -ResultsDirectory artifacts/tests-net10 -ReportName tests-net10.trx
+      - name: Coverage floors
+        shell: pwsh
+        run: ./.github/scripts/coverage-gate.ps1 -CoverageRoot artifacts/tests
+      - name: CRAP gate
+        shell: pwsh
+        run: ./.github/scripts/crap-gate.ps1 -CoverageRoot artifacts/tests
+      - name: Pack
+        # The library and the lyra-installer tool (which bundles the setup host): the exact files a release publishes.
+        run: |
+          dotnet pack src/LyraEuropa.Installer/LyraEuropa.Installer.csproj --configuration Release --no-build --output artifacts/packages
+          dotnet pack src/LyraEuropa.Installer.Tool/LyraEuropa.Installer.Tool.csproj --configuration Release --no-build --output artifacts/packages
+      - name: Check package content
+        shell: pwsh
+        run: ./.github/scripts/test-packages.ps1 -PackageDirectory artifacts/packages
+      - name: Run the packed tool on .NET 10 and .NET 11
+        # Installs each variant of lyra-installer from the packed files and builds an MSI and a setup with it.
+        shell: pwsh
+        run: |
+          foreach ($framework in 'net10.0', 'net11.0') {
+            ./.github/scripts/test-tool.ps1 -PackageDirectory artifacts/packages -Framework $framework -Definition tests/LyraEuropa.Installer.Tests/Samples/product.json
+          }
+      - name: Upload packages
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: nuget-package
+          path: artifacts/packages
+          if-no-files-found: error
+
+  linux:
+    # The library and the tool run on Linux: the build is warning free (CA1416 included), the unit tests run (the ones
+    # that need Windows are reported as skipped), and an MSI built there is read back with msitools, an independent reader.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: Restore
+        run: dotnet restore LyraEuropa.Installer.slnx
+      - name: Build
+        run: dotnet build LyraEuropa.Installer.slnx --configuration Release --no-restore
+      - name: Unit tests
+        run: >-
+          dotnet test --project tests/LyraEuropa.Installer.Tests/LyraEuropa.Installer.Tests.csproj
+          --framework net11.0
+          --configuration Release --no-build --no-progress
+          --report-trx --report-trx-filename tests.trx --results-directory artifacts/tests
+      - name: Verify test results
+        shell: pwsh
+        run: ./.github/scripts/verify-test-results.ps1 -ResultsDirectory artifacts/tests -ReportName tests.trx
+      - name: Build an MSI on Linux and read it with msitools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes msitools
+          tool=src/LyraEuropa.Installer.Tool/bin/Release/net11.0
+          mkdir -p artifacts/publish
+          cp src/LyraEuropa.Installer.Setup/bin/Release/net472/LyraEuropa.Installer.Setup.exe artifacts/publish/SampleApp.exe
+          cp "$tool/lyra-installer.dll" artifacts/publish/lyra-installer.dll
+          dotnet "$tool/lyra-installer.dll" msi --definition tests/LyraEuropa.Installer.Tests/Samples/product.json --source artifacts/publish --version 1.0.0 --output artifacts/sample.msi
+          msiinfo export artifacts/sample.msi Property | grep -E '^(ProductVersion|ProductName)'
+          msiextract -C artifacts/extracted artifacts/sample.msi
+          cmp artifacts/publish/lyra-installer.dll "artifacts/extracted/LyraEuropa/Sample App/lyra-installer.dll"
+          cmp artifacts/publish/SampleApp.exe "artifacts/extracted/LyraEuropa/Sample App/SampleApp.exe"
+
+  integration:
+    # GitHub's Windows runners are disposable and run as administrator: the setup executable is run for
+    # real, quietly, on a throwaway fixture product (install, update, downgrade, running app, former setup entry, file in use,
+    # per-user install and update, the MSI alone as a Group Policy assignment runs it).
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      OE_INSTALLER_INTEGRATION: "1"
+      OE_INSTALLER_DISPOSABLE_MACHINE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: Restore
+        run: dotnet restore LyraEuropa.Installer.slnx
+      - name: Build
+        # The integration tests run the setup host built here, in the same configuration.
+        run: dotnet build LyraEuropa.Installer.slnx --configuration Release --no-restore
+      - name: Integration tests
+        run: >-
+          dotnet test --project tests/LyraEuropa.Installer.IntegrationTests/LyraEuropa.Installer.IntegrationTests.csproj
+          --configuration Release --no-build --no-progress
+          --report-trx --report-trx-filename integration.trx --results-directory artifacts/integration
+      - name: Verify test results
+        shell: pwsh
+        run: ./.github/scripts/verify-test-results.ps1 -ResultsDirectory artifacts/integration -ReportName integration.trx

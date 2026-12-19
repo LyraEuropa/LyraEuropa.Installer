@@ -1,0 +1,17 @@
+bin/
+obj/
+artifacts/
+.vs/
+.idea/
+*.user
+*.suo
+TestResults/
+coverage/
+*.nupkg
+*.snupkg
+
+# Temporary worktree folders
+.worktrees/
+
+# Local planning files, never published.
+docs/plans/
