@@ -2,6 +2,18 @@
 
 Notable changes to this project are documented here, following the Keep a Changelog format.
 
+## [Unreleased]
+
+## [1.0.1] - 2026-12-23
+
+### Fixed
+
+- An update that fails or is cancelled no longer leaves the machine without the product: the former version is removed
+  inside the transaction of the new one (`RemoveExistingProducts` right after `InstallInitialize`, no longer before
+  it), so Windows Installer rolls back to it.
+- `lyra-installer setup` (and `SetupPackageBuilder.Build` in the library, with `InvalidDataException`) refuses a
+  license that is empty or not RTF, and an MSI that does not install the main executable of the definition.
+
 ## [1.0.0]
 
 Formerly OmniEurope.Installer. The packages are renamed LyraEuropa.Installer and LyraEuropa.Installer.Tool (the command
