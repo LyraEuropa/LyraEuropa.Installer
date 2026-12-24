@@ -106,11 +106,11 @@ A local tool manifest is recommended, so that every machine builds with the same
 
 ```powershell
 dotnet new tool-manifest
-dotnet tool install LyraEuropa.Installer.Tool --version 1.1.0
+dotnet tool install LyraEuropa.Installer.Tool --version 1.1.1
 dotnet tool run lyra-installer
 ```
 
-A global install also works: `dotnet tool install --global LyraEuropa.Installer.Tool --version 1.1.0`.
+A global install also works: `dotnet tool install --global LyraEuropa.Installer.Tool --version 1.1.1`.
 
 ## Building a package
 
@@ -167,8 +167,12 @@ The other Windows sessions count too: with administrator rights, the setup also 
 that folder. It cannot ask the windows of another session to close, so that user is not warned and loses their unsaved
 work.
 
-An instance it cannot identify, or one started from another folder, is left running and reported in the log
-(`left running`).
+An instance started from another folder is left running and reported in the log (`left running`). Windows can refuse to
+say where a process runs from, for example while it is closing: the setup then waits up to 5 seconds for it to end or to be
+identified. One that stays unidentified is never ended: the setup goes on, and the log says that the files it may hold
+are replaced at the next restart. The same goes for an application that Windows does not let the setup end, one started as
+administrator when the setup is not for example: the setup waits up to 5 seconds more, goes on, and the log says
+`is still running`.
 
 The setup never replaces a file of yours. When the install folder already holds a file with the name of a product file, and
 the product is not installed there, nothing is installed: the wizard names the file and lets you choose another folder,

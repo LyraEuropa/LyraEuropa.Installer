@@ -4,6 +4,20 @@ Notable changes to this project are documented here, following the Keep a Change
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-24
+
+### Fixed
+
+- The setup no longer replaces the files of an application that is still closing. Windows can refuse to say where such a
+  process runs from: the setup then took it for a stranger and went on at once. It now waits, up to 5 seconds, for the
+  process to end or to be identified. One that stays unidentified is still never ended, and the log says that the files it
+  may hold are replaced at the next restart.
+- An application that refuses to be ended, because it is already closing for example, is waited for in the same way, and
+  the log says when it is still running. The setup now really waits the announced time before saying that an application
+  did not close, also when Windows refuses it the right to wait for that application.
+- "Force close" ends the application that the wizard asked about, and no other program. When the application closed while the
+  question was on the screen, Windows could give its process number to another program, which the setup would have ended.
+
 ## [1.1.0] - 2026-12-24
 
 ### Upgrading
